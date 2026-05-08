@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>楽譜ジェネレーター</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,300;0,400;0,600;1,300;1,400&family=DM+Mono:wght@300;400&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/vexflow@4.2.2/build/cjs/vexflow.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --color-bg: #ffffff;
+    --color-bg-secondary: #f5f5f3;
+    --color-text-primary: #1a1a1a;
+    --color-text-secondary: #666660;
+    --color-text-tertiary: #999990;
+    --color-border: rgba(0,0,0,0.12);
+    --color-border-secondary: rgba(0,0,0,0.25);
+    --radius-md: 6px;
+    --radius-lg: 10px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --color-bg: #1a1a1a;
+      --color-bg-secondary: #252523;
+      --color-text-primary: #f0ece4;
+      --color-text-secondary: #999990;
+      --color-text-tertiary: #666660;
+      --color-border: rgba(255,255,255,0.12);
+      --color-border-secondary: rgba(255,255,255,0.25);
+    }
+  }
+
+  html, body {
+    width: 100%;
+    overflow-x: hidden;
+  }
+
+  body {
+    font-family: 'Crimson Pro', serif;
+    background: var(--color-bg);
+    color: var(--color-text-primary);
+    padding: 10px 12px;
+    max-width: 480px;
+    margin: 0 auto;
+  }
+
+  /* ヘッダー：タイトルと生成ボタンを同一行に */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  .header h1 {
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.3px;
+  }
+
+  .header .subtitle {
+    display: none; /* スマホでは非表示 */
+  }
+
+  /* 生成ボタン：ヘッダー右端 */
+  .generate-btn {
+    font-family: 'Crimson Pro', serif;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 6px 14px;
+    border-radius: var(--radius-md);
+    border: none;
+    background: var(--color-text-primary);
+    color: var(--color-bg);
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+  }
+  .generate-btn:active { transform: scale(0.96); }
+  .generate-btn:disabled { opacity: 0.4; cursor: default; }
+
+  /* ジャンルボタン：横スクロール1行 */
+  .controls {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 5px;
+    margin-bottom: 8px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .controls::-webkit-scrollbar { display: none; }
+
+  .genre-btn {
+    font-family: 'Crimson Pro', serif;
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 14px;
+    border: 0.5px solid var(--color-border-secondary);
+    background: var(--color-bg);
+    color: var(--color-text-secondary);
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: all 0.12s;
+  }
+  .genre-btn.active {
+    background: var(--color-text-primary);
+    color: var(--color-bg);
+    border-color: var(--color-text-primary);
+  }
+
+  /* メタ情報：3列グリッド、コンパクト */
+  .score-meta {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px 8px;
+    margin-bottom: 8px;
+    padding: 6px 8px;
+    background: var(--color-bg-secondary);
+    border-radius: var(--radius-md);
+  }
+
+  .meta-item {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .meta-label {
+    font-size: 9px;
+    color: var(--color-text-tertiary);
+    font-family: 'DM Mono', monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+  }
+
+  .meta-value {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-text-primary);
+  }
+
+  /* 楽譜エリア：縦スクロール、横はSVGを縮小して収める */
+  .score-area {
+    border: 0.5px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-bg);
+    padding: 8px 6px;
+    min-height: 120px;
+    max-height: 55vh;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .score-area.loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* SVGを親幅に収める */
+  #score-canvas svg {
+    width: 100% !important;
+    height: auto !important;
+    display: block;
+  }
+
+  .loading-text {
+    font-style: italic;
+    color: var(--color-text-tertiary);
+    font-size: 13px;
+  }
+
+  .error-msg {
+    color: #c0392b;
+    font-size: 12px;
+    font-style: italic;
+    text-align: center;
+    padding: 1rem;
+  }
+
+  /* ステータスバー：1行でコンパクト */
+  .status-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 5px;
+    font-size: 10px;
+    color: var(--color-text-tertiary);
+    font-family: 'DM Mono', monospace;
+  }
+
+  .download-btn {
+    font-family: 'Crimson Pro', serif;
+    font-size: 11px;
+    padding: 3px 9px;
+    border-radius: 5px;
+    border: 0.5px solid var(--color-border-secondary);
+    background: transparent;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+  }
+
+  /* 履歴：横スクロール */
+  .history-section {
+    margin-top: 8px;
+  }
+
+  .history-label {
+    font-size: 10px;
+    color: var(--color-text-tertiary);
+    font-family: 'DM Mono', monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    margin-bottom: 5px;
+  }
+
+  .history-list {
+    display: flex;
+    gap: 5px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .history-list::-webkit-scrollbar { display: none; }
+
+  .history-chip {
+    font-family: 'Crimson Pro', serif;
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    border: 0.5px solid var(--color-border);
+    background: var(--color-bg-secondary);
+    color: var(--color-text-secondary);
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .spinner {
+    width: 16px;
+    height: 16px;
+    border: 2px solid var(--color-border);
+    border-top-color: var(--color-bg);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    display: inline-block;
+    vertical-align: middle;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>♩ 楽譜ジェネレーター</h1>
+  <button id="gen-btn" class="generate-btn" onclick="generateScore()">♩ 生成</button>
+</div>
+
+<div class="controls">
+  <button class="genre-btn active" data-genre="random" onclick="selectGenre(this)">🎲 おまかせ</button>
+  <button class="genre-btn" data-genre="classical" onclick="selectGenre(this)">クラシック</button>
+  <button class="genre-btn" data-genre="jazz" onclick="selectGenre(this)">ジャズ</button>
+  <button class="genre-btn" data-genre="waltz" onclick="selectGenre(this)">ワルツ</button>
+  <button class="genre-btn" data-genre="march" onclick="selectGenre(this)">マーチ</button>
+  <button class="genre-btn" data-genre="blues" onclick="selectGenre(this)">ブルース</button>
+  <button class="genre-btn" data-genre="bossa" onclick="selectGenre(this)">ボサノバ</button>
+  <button class="genre-btn" data-genre="folk" onclick="selectGenre(this)">フォーク</button>
+</div>
+
+<div id="score-meta" class="score-meta" style="display:none"></div>
+
+<div id="score-area" class="score-area loading">
+  <span class="loading-text">ジャンルを選んで「生成する」を押してください</span>
+</div>
+
+<div class="status-bar">
+  <span id="status-text"></span>
+  <button class="download-btn" onclick="downloadSVG()" id="dl-btn" style="display:none">
+    ↓ SVGダウンロード
+  </button>
+</div>
+
+<div class="history-section" id="history-section" style="display:none">
+  <div class="history-label">生成履歴</div>
+  <div class="history-list" id="history-list"></div>
+</div>
+
+<script>
+// ===== VexFlow の分割代入 =====
+const {
+  Renderer, Stave, StaveNote, Formatter,
+  Voice, Accidental, BarlineType
+} = Vex.Flow;
+
+// ===== 状態管理 =====
+let currentGenre = 'random';
+let generationCount = 0;
+let history = [];
+let lastSVGContent = null;
+
+// ===== ジャンル定義 =====
+// 各ジャンルには以下を定義する:
+//   timeSigs   : 使用する拍子の候補
+//   scales     : 使用する音階の候補（VexFlow 記法: "音名/オクターブ"）
+//   tempoRange : [最小BPM, 最大BPM]
+//   tempoLabel : 楽譜に表示するテンポ記号
+//   keySignatures : 調の候補
+//   dynamics   : 強弱記号の候補
+const GENRES = {
+  classical: {
+    label: 'クラシック',
+    timeSigs: ['4/4', '3/4'],
+    scales: [
+      ['c/4','d/4','e/4','f/4','g/4','a/4','b/4','c/5'],
+      ['d/4','e/4','f#/4','g/4','a/4','b/4','c#/5','d/5'],
+      ['g/4','a/4','b/4','c/5','d/5','e/5','f#/5','g/5'],
+    ],
+    tempoRange: [60, 120],
+    tempoLabel: 'Moderato',
+    keySignatures: ['C', 'G', 'D'],
+    dynamics: ['p','mp','mf','f'],
+  },
+  jazz: {
+    label: 'ジャズ',
+    timeSigs: ['4/4'],
+    scales: [
+      ['c/4','eb/4','f/4','f#/4','g/4','bb/4','c/5'],
+      ['d/4','f/4','g/4','ab/4','a/4','c/5','d/5'],
+      ['g/4','bb/4','c/5','db/5','d/5','f/5','g/5'],
+    ],
+    tempoRange: [100, 180],
+    tempoLabel: 'Swing',
+    keySignatures: ['Bb', 'F', 'C'],
+    dynamics: ['mp','mf','f','ff'],
+  },
+  waltz: {
+    label: 'ワルツ',
+    timeSigs: ['3/4'],
+    scales: [
+      ['c/4','d/4','e/4','f/4','g/4','a/4','b/4','c/5'],
+      ['a/4','b/4','c/5','d/5','e/5','f/5','g/5','a/5'],
+    ],
+    tempoRange: [120, 180],
+    tempoLabel: 'Tempo di Valse',
+    keySignatures: ['C', 'G', 'F'],
+    dynamics: ['p','mp','mf'],
+  },
+  march: {
+    label: 'マーチ',
+    timeSigs: ['2/4', '4/4'],
+    scales: [
+      ['c/4','d/4','e/4','f/4','g/4','a/4','b/4','c/5'],
+      ['f/4','g/4','a/4','bb/4','c/5','d/5','e/5','f/5'],
+    ],
+    tempoRange: [110, 140],
+    tempoLabel: 'Marcia',
+    keySignatures: ['C', 'F', 'Bb'],
+    dynamics: ['mf','f','ff'],
+  },
+  blues: {
+    label: 'ブルース',
+    timeSigs: ['4/4'],
+    scales: [
+      ['c/4','eb/4','f/4','gb/4','g/4','bb/4','c/5'],
+      ['a/3','c/4','d/4','eb/4','e/4','g/4','a/4'],
+    ],
+    tempoRange: [60, 100],
+    tempoLabel: 'Blues tempo',
+    keySignatures: ['C', 'F'],
+    dynamics: ['mf','f'],
+  },
+  bossa: {
+    label: 'ボサノバ',
+    timeSigs: ['4/4'],
+    scales: [
+      ['c/4','d/4','e/4','f/4','g/4','a/4','b/4','c/5'],
+      ['d/4','e/4','f#/4','g/4','a/4','b/4','c#/5','d/5'],
+    ],
+    tempoRange: [100, 140],
+    tempoLabel: 'Bossa Nova',
+    keySignatures: ['C', 'G'],
+    dynamics: ['p','mp','mf'],
+  },
+  folk: {
+    label: 'フォーク',
+    timeSigs: ['3/4', '4/4'],
+    scales: [
+      ['g/4','a/4','b/4','c/5','d/5','e/5','f#/5','g/5'],
+      ['d/4','e/4','f#/4','g/4','a/4','b/4','c#/5','d/5'],
+    ],
+    tempoRange: [80, 130],
+    tempoLabel: 'Moderato',
+    keySignatures: ['G', 'D'],
+    dynamics: ['mp','mf'],
+  },
+};
+
+// ===== ユーティリティ =====
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+function randInt(a, b) { return Math.floor(Math.random() * (b - a + 1)) + a; }
+
+// ===== ジャンル選択 =====
+function selectGenre(btn) {
+  document.querySelectorAll('.genre-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  currentGenre = btn.dataset.genre;
+}
+
+// ===== ジャンル設定取得（おまかせ対応）=====
+function getGenreConfig() {
+  if (currentGenre === 'random') {
+    const keys = Object.keys(GENRES);
+    return { ...GENRES[pick(keys)], name: pick(keys) };
+  }
+  return { ...GENRES[currentGenre], name: currentGenre };
+}
+
+// ===== 演奏時間から必要な小節数を計算 =====
+function calcBarCount(targetSec, tempo, timeSig) {
+  const [beats] = timeSig.split('/').map(Number);
+  const secPerBar = (beats / tempo) * 60;
+  return Math.max(8, Math.round(targetSec / secPerBar));
+}
+
+// ===== 推定演奏時間を "m:ss" 形式で返す =====
+function calcDuration(barCount, tempo, timeSig) {
+  const [beats] = timeSig.split('/').map(Number);
+  const totalSec = (barCount * beats / tempo) * 60;
+  const m = Math.floor(totalSec / 60);
+  const s = Math.round(totalSec % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+// ===== 1小節分の音符を生成するヘルパー =====
+// section: 'A'(主題) / 'B'(展開) / 'cadence'(終止)
+function buildBar(scale, beatsPerBar, durationValues, section) {
+  const notes = [];
+  let filled = 0;
+
+  let pool;
+  if (section === 'B') {
+    pool = ['8','8','8','8','q','q','16','16','q'];
+  } else if (section === 'cadence') {
+    pool = ['h','h.','q','h','w','h'];
+  } else {
+    pool = ['q','q','8','8','h','q','q','8'];
+  }
+
+  while (filled < beatsPerBar - 0.001) {
+    const remaining = beatsPerBar - filled;
+    let dur;
+    let attempts = 0;
+    do {
+      dur = pick(pool);
+      attempts++;
+    } while (durationValues[dur] > remaining + 0.001 && attempts < 40);
+
+    if (attempts >= 40 || durationValues[dur] > remaining + 0.001) {
+      dur = remaining >= 1 ? 'q' : '8';
+    }
+
+    const restChance = section === 'B' ? 0.08 : section === 'cadence' ? 0.05 : 0.10;
+    const isRest = Math.random() < restChance;
+    const pitch = isRest ? null : pick(scale);
+
+    notes.push({ dur, pitch, isRest });
+    filled += durationValues[dur];
+  }
+  return notes;
+}
+
+// ===== 音符データ生成（A-B-A' 三部形式）=====
+// 音価の定義: w=全音符, h.=付点2分, h=2分, q=4分, 8=8分, 16=16分
+function buildNotes(scale, timeSig, barCount) {
+  const [beats, beatVal] = timeSig.split('/').map(Number);
+  const beatsPerBar = beats * (4 / beatVal);
+  const durationValues = { 'w':4, 'h.':3, 'h':2, 'q':1, '8':0.5, '16':0.25 };
+
+  // A-B-A' 構成の割り振り（40% / 35% / 25%）
+  const aCount  = Math.round(barCount * 0.40);
+  const bCount  = Math.round(barCount * 0.35);
+  const a2Count = barCount - aCount - bCount;
+
+  // モチーフ（繰り返しの核、2小節相当）
+  const motif = buildBar(scale, beatsPerBar, durationValues, 'A');
+  // B部は音階の後半を使い転調感を演出
+  const altScale = scale.slice(Math.floor(scale.length / 2));
+
+  const allBars = [];
+
+  for (let i = 0; i < aCount; i++) {
+    allBars.push((i % 4 === 0 || i % 4 === 2)
+      ? [...motif]
+      : buildBar(scale, beatsPerBar, durationValues, 'A'));
+  }
+  for (let i = 0; i < bCount; i++) {
+    allBars.push(buildBar(altScale, beatsPerBar, durationValues, 'B'));
+  }
+  for (let i = 0; i < a2Count - 1; i++) {
+    allBars.push((i % 4 === 0 || i % 4 === 2)
+      ? [...motif]
+      : buildBar(scale, beatsPerBar, durationValues, 'A'));
+  }
+  // 最終小節：終止
+  allBars.push(buildBar(scale, beatsPerBar, durationValues, 'cadence'));
+
+  return allBars.flat();
+}
+
+// ===== メイン：楽譜生成 =====
+function generateScore() {
+  const btn = document.getElementById('gen-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>';
+
+  const area = document.getElementById('score-area');
+  area.innerHTML = '<span class="loading-text"><span class="spinner"></span></span>';
+  area.className = 'score-area loading';
+
+  document.getElementById('dl-btn').style.display = 'none';
+  document.getElementById('status-text').textContent = '';
+
+  // 少し遅延してレンダリング（UIの更新を先に反映するため）
+  setTimeout(() => {
+    try {
+      renderScore();
+    } catch (e) {
+      area.innerHTML = `<div class="error-msg">楽譜の生成中にエラーが発生しました: ${e.message}</div>`;
+      area.className = 'score-area';
+      console.error(e);
+    }
+    btn.disabled = false;
+    btn.innerHTML = '♩ 生成';
+  }, 300);
+}
+
+// ===== VexFlow による楽譜描画 =====
+function renderScore() {
+  const genre = getGenreConfig();
+  const timeSig = pick(genre.timeSigs);
+  const scale = pick(genre.scales);
+  const tempo = randInt(...genre.tempoRange);
+  const keySig = pick(genre.keySignatures);
+  const dynamic = pick(genre.dynamics);
+  const BARS_PER_PAGE = 8;  // 1ページあたりの小節数
+  const TARGET_SEC    = 120; // 目標演奏時間（秒）= 2分
+  // テンポ・拍子から必要小節数を逆算し、BARS_PER_PAGE の倍数に揃える
+  const rawBars     = calcBarCount(TARGET_SEC, tempo, timeSig);
+  const barCount    = Math.ceil(rawBars / BARS_PER_PAGE) * BARS_PER_PAGE;
+  const estDuration = calcDuration(barCount, tempo, timeSig);
+
+  generationCount++;
+
+  // 音符データを生成
+  const noteData = buildNotes(scale, timeSig, barCount);
+
+  // 描画エリアを準備
+  const area = document.getElementById('score-area');
+  area.className = 'score-area';
+  area.innerHTML = '<div id="score-canvas"></div>';
+
+  const container = document.getElementById('score-canvas');
+  // SVGは720px固定で生成し、CSSの width:100% でスマホ幅に縮小表示
+  const containerWidth = Math.max(area.clientWidth - 16, 720);
+
+  // 拍子のパース
+  const [beatCount, beatType] = timeSig.split('/').map(Number);
+  const beatsPerBar = beatCount * (4 / beatType);
+  const durationValues = { 'w':4, 'h.':3, 'h':2, 'q':1, '8':0.5, '16':0.25 };
+
+  // 音符データを小節ごとに分割
+  const bars = [];
+  let currentBar = [];
+  let barFill = 0;
+  for (const nd of noteData) {
+    const val = durationValues[nd.dur] || 1;
+    currentBar.push(nd);
+    barFill += val;
+    if (Math.abs(barFill - beatsPerBar) < 0.001) {
+      bars.push(currentBar);
+      currentBar = [];
+      barFill = 0;
+    }
+  }
+  if (currentBar.length > 0) bars.push(currentBar);
+
+  // 小節をページ単位でグループ化
+  const pages = [];
+  for (let i = 0; i < bars.length; i += BARS_PER_PAGE) {
+    pages.push(bars.slice(i, i + BARS_PER_PAGE));
+  }
+
+  // ページ内の行数・レイアウト定数
+  const barsPerRow  = 4;
+  const rowHeight   = 80;   // 五線譜1行の高さ
+  const pageMargin  = 20;   // ページ区切り線の上下余白
+  const titleAreaH  = 65;   // 1ページ目タイトル高さ
+  const pageHeaderH = 30;   // 2ページ目以降のヘッダ高さ
+  const pageFooterH = 28;   // ページ番号エリア高さ
+
+  // 全体の高さを計算
+  let totalH = 0;
+  pages.forEach((pageBars, pIdx) => {
+    const rowsInPage = Math.ceil(pageBars.length / barsPerRow);
+    const headerH = pIdx === 0 ? titleAreaH : pageHeaderH + pageMargin;
+    totalH += headerH + rowsInPage * rowHeight + pageFooterH;
+  });
+
+  // VexFlow レンダラを SVG モードで初期化
+  const renderer = new Renderer(container, Renderer.Backends.SVG);
+  renderer.resize(containerWidth, totalH);
+  const svgCtx = renderer.getContext();
+  const svg = container.querySelector('svg');
+  const ns  = 'http://www.w3.org/2000/svg';
+  const fgColor = getComputedStyle(document.body).color || '#1a1a1a';
+
+  // ===== ページごとに描画 =====
+  let globalY = 0;        // 描画カーソル（Y座標）
+  let globalBarIdx = 0;   // 全体の小節インデックス（小節番号表示用）
+
+  pages.forEach((pageBars, pIdx) => {
+    const isFirstPage = pIdx === 0;
+
+    // ---- ページ区切り線（2ページ目以降）----
+    if (!isFirstPage) {
+      const sepY = globalY + pageMargin / 2;
+      const line = document.createElementNS(ns, 'line');
+      line.setAttribute('x1', '0');
+      line.setAttribute('y1', String(sepY));
+      line.setAttribute('x2', String(containerWidth));
+      line.setAttribute('y2', String(sepY));
+      line.setAttribute('stroke', '#ccc');
+      line.setAttribute('stroke-width', '0.5');
+      line.setAttribute('stroke-dasharray', '4 4');
+      svg.appendChild(line);
+
+      globalY += pageMargin;
+    }
+
+    // ---- タイトル / ページヘッダ ----
+    if (isFirstPage) {
+      const titleEl = document.createElementNS(ns, 'text');
+      titleEl.setAttribute('x', '10');
+      titleEl.setAttribute('y', String(globalY + 22));
+      titleEl.setAttribute('font-family', 'Crimson Pro, serif');
+      titleEl.setAttribute('font-size', '16');
+      titleEl.setAttribute('font-weight', '600');
+      titleEl.setAttribute('fill', fgColor);
+      titleEl.textContent = `No.${generationCount} — ${genre.label}`;
+      svg.appendChild(titleEl);
+
+      const tempoEl = document.createElementNS(ns, 'text');
+      tempoEl.setAttribute('x', '10');
+      tempoEl.setAttribute('y', String(globalY + 42));
+      tempoEl.setAttribute('font-family', 'Arial, sans-serif');
+      tempoEl.setAttribute('font-size', '11');
+      tempoEl.setAttribute('fill', '#888');
+      tempoEl.textContent = `♩= ${tempo}  ${genre.tempoLabel}  (${dynamic})`;
+      svg.appendChild(tempoEl);
+
+      globalY += titleAreaH;
+    } else {
+      // 2ページ目以降: ページ番号のみ上部に表示
+      const pgLabel = document.createElementNS(ns, 'text');
+      pgLabel.setAttribute('x', String(containerWidth - 5));
+      pgLabel.setAttribute('y', String(globalY + 14));
+      pgLabel.setAttribute('font-family', 'Arial, sans-serif');
+      pgLabel.setAttribute('font-size', '10');
+      pgLabel.setAttribute('fill', '#aaa');
+      pgLabel.setAttribute('text-anchor', 'end');
+      pgLabel.textContent = `p.${pIdx + 1}`;
+      svg.appendChild(pgLabel);
+
+      globalY += pageHeaderH;
+    }
+
+    // ---- 行ごとに五線譜を描画 ----
+    const rows = [];
+    for (let i = 0; i < pageBars.length; i += barsPerRow) {
+      rows.push(pageBars.slice(i, i + barsPerRow));
+    }
+
+    rows.forEach((rowBars, rowIdx) => {
+      const rowY = globalY + rowIdx * rowHeight;
+      const isFirstRowOfPiece = isFirstPage && rowIdx === 0;
+      const firstBarExtraWidth = isFirstRowOfPiece ? 50 : (rowIdx === 0 ? 20 : 0);
+      const baseStaveWidth = Math.floor((containerWidth - 20) / barsPerRow) - 4;
+      const barsInRow = rowBars.length;
+      const extraPerBar = Math.floor(
+        (containerWidth - 10 - (firstBarExtraWidth || 0) - barsInRow * baseStaveWidth) / barsInRow
+      );
+
+      let x = 5;
+      const voicesList = [];
+
+      rowBars.forEach((barNotes, barIdx) => {
+        const isVeryFirst = isFirstPage && rowIdx === 0 && barIdx === 0;
+        const isVeryLast  = pIdx === pages.length - 1
+                          && rowIdx === rows.length - 1
+                          && barIdx === rowBars.length - 1;
+        const isRowFirst  = barIdx === 0;
+        const thisWidth   = baseStaveWidth + extraPerBar
+                          + (isRowFirst ? (firstBarExtraWidth || 0) - (firstBarExtraWidth ? 20 : 0) : 0);
+
+        const stave = new Stave(x, rowY, thisWidth);
+
+        if (isVeryFirst) {
+          stave.addClef('treble');
+          stave.addKeySignature(keySig);
+          stave.addTimeSignature(timeSig);
+        } else if (isRowFirst) {
+          stave.addClef('treble');
+          stave.addKeySignature(keySig);
+        }
+
+        if (isVeryLast) stave.setEndBarType(BarlineType.END);
+
+        stave.setContext(svgCtx).draw();
+        x += thisWidth;
+
+        // 音符オブジェクトを生成
+        const vfNotes = barNotes.map(nd => {
+          let note;
+          if (nd.isRest || !nd.pitch) {
+            note = new StaveNote({ keys: ['b/4'], duration: nd.dur + 'r' });
+          } else {
+            note = new StaveNote({ keys: [nd.pitch], duration: nd.dur });
+            const p = nd.pitch;
+            if (p.includes('#'))      note.addModifier(new Accidental('#'), 0);
+            else if (p.includes('b') && !p.match(/^[a-g]b\//))
+                                       note.addModifier(new Accidental('b'), 0);
+            else if (p.includes('n')) note.addModifier(new Accidental('n'), 0);
+          }
+          return note;
+        });
+
+        if (vfNotes.length === 0) return;
+
+        const voice = new Voice({ num_beats: beatCount, beat_value: beatType });
+        voice.setStrict(false);
+        voice.addTickables(vfNotes);
+        voicesList.push({ voice, stave });
+
+        globalBarIdx++;
+      });
+
+      // フォーマット & 描画
+      if (voicesList.length > 0) {
+        const formatter = new Formatter();
+        voicesList.forEach(({ voice }) => formatter.joinVoices([voice]));
+        voicesList.forEach(({ voice, stave }) => {
+          try { formatter.formatToStave([voice], stave); } catch (e) { /* skip */ }
+          voice.draw(svgCtx, stave);
+        });
+      }
+    });
+
+    globalY += rows.length * rowHeight;
+
+    // ---- ページ下部：ページ番号（中央揃え）----
+    const pgNumEl = document.createElementNS(ns, 'text');
+    pgNumEl.setAttribute('x', String(containerWidth / 2));
+    pgNumEl.setAttribute('y', String(globalY + 18));
+    pgNumEl.setAttribute('font-family', 'Arial, sans-serif');
+    pgNumEl.setAttribute('font-size', '10');
+    pgNumEl.setAttribute('fill', '#bbb');
+    pgNumEl.setAttribute('text-anchor', 'middle');
+    pgNumEl.textContent = `— ${pIdx + 1} / ${pages.length} —`;
+    svg.appendChild(pgNumEl);
+
+    globalY += pageFooterH;
+  });
+
+  // SVG を保存しておく（ダウンロード用）
+  const svgEl = container.querySelector('svg');
+  if (svgEl) {
+    lastSVGContent = svgEl.outerHTML;
+    document.getElementById('dl-btn').style.display = '';
+  }
+
+  // ===== メタ情報パネルを更新 =====
+  const metaEl = document.getElementById('score-meta');
+  metaEl.style.display = 'flex';
+  metaEl.innerHTML = `
+    <div class="meta-item">
+      <span class="meta-label">ジャンル</span>
+      <span class="meta-value">${genre.label}</span>
+    </div>
+    <div class="meta-item">
+      <span class="meta-label">拍子</span>
+      <span class="meta-value">${timeSig}</span>
+    </div>
+    <div class="meta-item">
+      <span class="meta-label">テンポ</span>
+      <span class="meta-value">♩= ${tempo}</span>
+    </div>
+    <div class="meta-item">
+      <span class="meta-label">調</span>
+      <span class="meta-value">${keySig}</span>
+    </div>
+    <div class="meta-item">
+      <span class="meta-label">強弱</span>
+      <span class="meta-value">${dynamic}</span>
+    </div>
+    <div class="meta-item">
+      <span class="meta-label">小節数</span>
+      <span class="meta-value">${bars.length}（${pages.length}ページ）</span>
+    </div>
+    <div class="meta-item">
+      <span class="meta-label">演奏時間</span>
+      <span class="meta-value">約 ${estDuration}</span>
+    </div>
+  `;
+
+  document.getElementById('status-text').textContent = `生成 #${generationCount} 完了 — ${pages.length}ページ / ${bars.length}小節 / 約${estDuration}`;
+
+  // ===== 履歴に追加 =====
+  history.unshift({
+    id: generationCount,
+    label: `#${generationCount} ${genre.label} (${timeSig})`,
+    svg: lastSVGContent,
+  });
+  if (history.length > 8) history.pop();
+  renderHistory();
+}
+
+// ===== 履歴の表示 =====
+function renderHistory() {
+  const section = document.getElementById('history-section');
+  const list = document.getElementById('history-list');
+  if (history.length === 0) { section.style.display = 'none'; return; }
+  section.style.display = '';
+  list.innerHTML = history.map(h =>
+    `<button class="history-chip" onclick="restoreSVG(${h.id})">${h.label}</button>`
+  ).join('');
+}
+
+// ===== 履歴から復元 =====
+function restoreSVG(id) {
+  const entry = history.find(h => h.id === id);
+  if (!entry) return;
+  const area = document.getElementById('score-area');
+  area.innerHTML = `<div id="score-canvas">${entry.svg}</div>`;
+  lastSVGContent = entry.svg;
+  document.getElementById('dl-btn').style.display = '';
+  document.getElementById('status-text').textContent = `履歴 ${entry.label} を表示中`;
+}
+
+// ===== SVGダウンロード =====
+function downloadSVG() {
+  if (!lastSVGContent) return;
+  const blob = new Blob([lastSVGContent], { type: 'image/svg+xml' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `score_${generationCount}.svg`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// 初回ロード時に自動生成
+window.addEventListener('load', () => {
+  setTimeout(generateScore, 400);
+});
+</script>
+</body>
+</html>
