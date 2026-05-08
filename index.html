@@ -23,16 +23,20 @@
   }
 
   @media (prefers-color-scheme: dark) {
-    :root {
-      --color-bg: #1a1a1a;
-      --color-bg-secondary: #252523;
-      --color-text-primary: #f0ece4;
-      --color-text-secondary: #999990;
-      --color-text-tertiary: #666660;
-      --color-border: rgba(255,255,255,0.12);
-      --color-border-secondary: rgba(255,255,255,0.25);
-    }
+  :root {
+    --color-bg: #ffffff;
+    --color-bg-secondary: #f5f5f3;
+
+    /* 文字・音符を黒系に */
+    --color-text-primary: #000000;
+    --color-text-secondary: #444444;
+    --color-text-tertiary: #777777;
+
+    /* 枠線 */
+    --color-border: rgba(0,0,0,0.12);
+    --color-border-secondary: rgba(0,0,0,0.25);
   }
+}
 
   html, body {
     width: 100%;
